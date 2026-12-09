@@ -20,10 +20,17 @@ export default function ProductCard({ product }) {
             {product.name}
           </h2>
           {product.lowest_price !== null ? (
-            <p className="mt-1 text-sm text-emerald-700">
-              Best: <span className="font-semibold">₹{product.lowest_price}</span> on{" "}
-              <span className="font-medium">{product.best_platform}</span>
-            </p>
+            <div>
+              <p className="mt-1 text-sm text-emerald-700">
+                Best: <span className="font-semibold">₹{product.lowest_price}</span> on{" "}
+                <span className="font-medium">{product.best_platform}</span>
+              </p>
+              {product.savings > 0 && (
+                <p className="text-xs font-medium text-emerald-600">
+                  Save ₹{product.savings} compared to the highest price
+                </p>
+              )}
+            </div>
           ) : (
             <p className="mt-1 text-sm text-rose-600">Currently out of stock</p>
           )}
@@ -36,6 +43,10 @@ export default function ProductCard({ product }) {
             row.in_stock &&
             product.lowest_price !== null &&
             row.price === product.lowest_price;
+          const isFastest =
+            row.in_stock &&
+            product.fastest_minutes !== null &&
+            row.delivery_minutes === product.fastest_minutes;
 
           return (
             <div
@@ -45,11 +56,16 @@ export default function ProductCard({ product }) {
               }`}
             >
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-medium text-slate-800">{row.platform}</span>
                   {isBest && (
                     <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">
                       Best price
+                    </span>
+                  )}
+                  {isFastest && (
+                    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800">
+                      Fastest
                     </span>
                   )}
                   {!row.in_stock && (
@@ -58,7 +74,11 @@ export default function ProductCard({ product }) {
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Delivery in {row.delivery_minutes} min ·{" "}
+                  {row.delivery_fee > 0 ? `₹${row.delivery_fee} fee` : "Free delivery"}
+                </p>
+                <p className="text-xs text-slate-400">
                   {formatUpdatedAgo(row.last_updated)}
                 </p>
               </div>

@@ -26,6 +26,8 @@ class Platform(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String, unique=True, nullable=False)
+    delivery_minutes = Column(Integer, nullable=False, default=15)
+    delivery_fee = Column(Float, nullable=False, default=0.0)
 
     prices = relationship("ProductPrice", back_populates="platform")
 

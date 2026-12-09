@@ -76,6 +76,8 @@ def search_products(
 
             price_rows.append({
                 "platform": entry.platform.name,
+                "delivery_minutes": entry.platform.delivery_minutes,
+                "delivery_fee": entry.platform.delivery_fee,
                 "price": entry.price,
                 "mrp": entry.mrp,
                 "discount_percent": calculate_discount(entry.price, entry.mrp),
@@ -98,6 +100,13 @@ def search_products(
 
         in_stock_rows = [p for p in price_rows if p["in_stock"]]
         best_row = min(in_stock_rows, key=lambda p: p["price"]) if in_stock_rows else None
+        fastest_row = min(in_stock_rows, key=lambda p: p["delivery_minutes"]) if in_stock_rows else None
+        highest_price = max(p["price"] for p in in_stock_rows) if in_stock_rows else None
+        savings = (
+            round(highest_price - best_row["price"], 2)
+            if best_row is not None and highest_price is not None
+            else 0
+        )
 
         results.append({
             "id": product.id,
@@ -105,6 +114,8 @@ def search_products(
             "image_url": product.image_url,
             "lowest_price": best_row["price"] if best_row else None,
             "best_platform": best_row["platform"] if best_row else None,
+            "fastest_minutes": fastest_row["delivery_minutes"] if fastest_row else None,
+            "savings": savings,
             "prices": price_rows,
         })
 
