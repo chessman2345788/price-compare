@@ -1,4 +1,5 @@
 import json
+import random
 import re
 from datetime import datetime, timezone
 
@@ -212,6 +213,27 @@ def save_to_db(matched_products):
         return updated_count
     finally:
         db.close()
+
+
+def refresh_prices(db=None) -> int:
+    """Apply a small random price change to each row and update last_updated to now."""
+    own_session = db is None
+    if own_session:
+        db = SessionLocal()
+
+    try:
+        now = datetime.now(timezone.utc)
+        rows = db.query(ProductPrice).all()
+        for row in rows:
+            delta = random.choice([-2, -1, 1, 2])
+            new_price = max(1.0, min(row.mrp, row.price + delta))
+            row.price = round(new_price, 2)
+            row.last_updated = now
+        db.commit()
+        return len(rows)
+    finally:
+        if own_session:
+            db.close()
 
 
 if __name__ == "__main__":

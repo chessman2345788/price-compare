@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ai_search import parse_search_query
 from models import Product, ProductPrice, get_db
+from scraper import refresh_prices
 from seed import seed_database
 
 load_dotenv()
@@ -197,3 +198,12 @@ def ai_search(payload: AISearchRequest, db: Session = Depends(get_db)):
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"AI search failed: {exc}")
+
+
+@app.post("/api/refresh")
+def refresh_all_prices(db: Session = Depends(get_db)):
+    try:
+        updated = refresh_prices(db)
+        return {"status": "ok", "updated": updated}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to refresh prices: {exc}")

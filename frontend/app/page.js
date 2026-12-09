@@ -25,6 +25,7 @@ export default function HomePage() {
 
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [error, setError] = useState("");
   const [aiStatus, setAiStatus] = useState(null);
@@ -95,6 +96,23 @@ export default function HomePage() {
       runSmartSearch(trimmed);
     } else {
       fetchStandardProducts(query);
+    }
+  }
+
+  async function handleRefreshPrices() {
+    setRefreshing(true);
+    setError("");
+    try {
+      if (!API_URL) {
+        throw new Error("NEXT_PUBLIC_API_URL is not configured.");
+      }
+      const res = await fetch(`${API_URL}/api/refresh`, { method: "POST" });
+      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      handleRetry();
+    } catch (err) {
+      setError(err.message || "Could not refresh prices. Please try again.");
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -176,7 +194,7 @@ export default function HomePage() {
             value={platform}
             onChange={(e) => setPlatform(e.target.value)}
             aria-label="Filter by platform"
-            className="min-w-[140px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 sm:flex-none"
+            className="min-w-35 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 sm:flex-none"
           >
             <option value="">All platforms</option>
             <option value="Blinkit">Blinkit</option>
@@ -189,7 +207,7 @@ export default function HomePage() {
             onChange={(e) => setSort(e.target.value)}
             aria-label="Sort by price"
             disabled={smartSearch && Boolean(aiStatus)}
-            className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50 sm:flex-none"
+            className="min-w-40 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50 sm:flex-none"
           >
             <option value="">Sort: Default</option>
             <option value="price_asc">Price: Low to High</option>
@@ -205,6 +223,15 @@ export default function HomePage() {
             />
             In stock only
           </label>
+
+          <button
+            type="button"
+            onClick={handleRefreshPrices}
+            disabled={refreshing || loading}
+            className="ml-auto rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            {refreshing ? "Refreshing..." : "Refresh prices"}
+          </button>
         </div>
 
         {aiStatus && (
