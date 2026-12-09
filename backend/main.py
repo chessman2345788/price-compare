@@ -1,0 +1,149 @@
+import os
+from contextlib import asynccontextmanager
+from typing import Literal, Optional
+
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session, joinedload
+
+from models import Product, ProductPrice, get_db
+from seed import seed_database
+
+load_dotenv()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    seed_database()
+    yield
+
+
+app = FastAPI(title="Quick-Commerce Price Comparison API", lifespan=lifespan)
+
+frontend_url = os.getenv("FRONTEND_URL", "")
+allowed_origins = [u.strip() for u in frontend_url.split(",") if u.strip()] or ["*"]
+if "http://localhost:3000" in allowed_origins and "http://127.0.0.1:3000" not in allowed_origins:
+    allowed_origins.append("http://127.0.0.1:3000")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def calculate_discount(price: float, mrp: float) -> int:
+    if mrp <= 0 or price >= mrp:
+        return 0
+    return round(((mrp - price) / mrp) * 100)
+
+
+def search_products(
+    db: Session,
+    q: Optional[str] = None,
+    platform: Optional[str] = None,
+    sort: Optional[Literal["price_asc", "price_desc"]] = None,
+    in_stock: Optional[bool] = None,
+    max_price: Optional[float] = None,
+):
+    products = (
+        db.query(Product)
+        .options(joinedload(Product.prices).joinedload(ProductPrice.platform))
+        .all()
+    )
+
+    tokens = q.strip().lower().split() if q and q.strip() else []
+    platform_filter = platform.strip().lower() if platform and platform.strip() else None
+
+    results = []
+    for product in products:
+        if tokens and not all(tok in product.name.lower() for tok in tokens):
+            continue
+
+        price_rows = []
+        for entry in product.prices:
+            if platform_filter and entry.platform.name.lower() != platform_filter:
+                continue
+            if in_stock is True and not entry.in_stock:
+                continue
+
+            price_rows.append({
+                "platform": entry.platform.name,
+                "price": entry.price,
+                "mrp": entry.mrp,
+                "discount_percent": calculate_discount(entry.price, entry.mrp),
+                "in_stock": entry.in_stock,
+                "last_updated": entry.last_updated.isoformat(),
+            })
+
+        if not price_rows:
+            continue
+
+        if max_price is not None:
+            has_affordable_option = any(
+                p["in_stock"] and p["price"] <= max_price for p in price_rows
+            )
+            if not has_affordable_option:
+                continue
+
+        # Sort platform rows inside each card by price for easier comparison
+        price_rows.sort(key=lambda p: (not p["in_stock"], p["price"]))
+
+        in_stock_rows = [p for p in price_rows if p["in_stock"]]
+        best_row = min(in_stock_rows, key=lambda p: p["price"]) if in_stock_rows else None
+
+        results.append({
+            "id": product.id,
+            "name": product.name,
+            "image_url": product.image_url,
+            "lowest_price": best_row["price"] if best_row else None,
+            "best_platform": best_row["platform"] if best_row else None,
+            "prices": price_rows,
+        })
+
+    if sort == "price_asc":
+        results.sort(
+            key=lambda item: (
+                item["lowest_price"] is None,
+                item["lowest_price"] if item["lowest_price"] is not None else float("inf"),
+            )
+        )
+    elif sort == "price_desc":
+        results.sort(
+            key=lambda item: (
+                item["lowest_price"] is None,
+                -(item["lowest_price"] if item["lowest_price"] is not None else 0),
+            )
+        )
+
+    return results
+
+
+@app.get("/")
+def health_check():
+    return {"status": "ok"}
+
+
+@app.get("/api/products")
+def get_products(
+    q: Optional[str] = Query(default=None, max_length=100),
+    platform: Optional[str] = Query(default=None, max_length=50),
+    sort: Optional[Literal["price_asc", "price_desc"]] = Query(default=None),
+    in_stock: Optional[bool] = Query(default=None),
+    max_price: Optional[float] = Query(default=None, gt=0),
+    db: Session = Depends(get_db),
+):
+    try:
+        items = search_products(
+            db=db,
+            q=q,
+            platform=platform,
+            sort=sort,
+            in_stock=in_stock,
+            max_price=max_price,
+        )
+        return {"products": items, "count": len(items)}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch products: {exc}")
