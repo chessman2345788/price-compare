@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import ProductCard from "../components/ProductCard";
 
-const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
 
 function formatUnderstoodSummary(filters) {
   if (!filters) return "";
@@ -25,6 +25,7 @@ export default function HomePage() {
 
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [error, setError] = useState("");
   const [aiStatus, setAiStatus] = useState(null);
 
@@ -33,6 +34,9 @@ export default function HomePage() {
     setError("");
     setAiStatus(null);
     try {
+      if (!API_URL) {
+        throw new Error("NEXT_PUBLIC_API_URL is not configured.");
+      }
       const params = new URLSearchParams();
       if (searchText.trim()) params.set("q", searchText.trim());
       if (platform) params.set("platform", platform);
@@ -44,10 +48,11 @@ export default function HomePage() {
       const data = await res.json();
       setProducts(data.products || []);
     } catch (err) {
-      setError("Could not load products. Make sure the backend server is running.");
+      setError(err.message || "Could not load products. Please try again.");
       setProducts([]);
     } finally {
       setLoading(false);
+      setIsInitialLoad(false);
     }
   }
 
@@ -55,6 +60,9 @@ export default function HomePage() {
     setLoading(true);
     setError("");
     try {
+      if (!API_URL) {
+        throw new Error("NEXT_PUBLIC_API_URL is not configured.");
+      }
       const res = await fetch(`${API_URL}/api/ai-search`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -73,14 +81,24 @@ export default function HomePage() {
         rawQuery: searchText,
       });
     } catch (err) {
-      setError("Smart search failed. Make sure the backend server is running.");
+      setError(err.message || "Smart search failed. Please try again.");
       setProducts([]);
     } finally {
       setLoading(false);
+      setIsInitialLoad(false);
     }
   }
 
-  // Re-fetch when dropdown/checkbox filters change in standard mode
+  function handleRetry() {
+    const trimmed = query.trim();
+    if (smartSearch && trimmed) {
+      runSmartSearch(trimmed);
+    } else {
+      fetchStandardProducts(query);
+    }
+  }
+
+  // Re-fetch when dropdown/checkbox filters change
   useEffect(() => {
     if (smartSearch && query.trim()) {
       runSmartSearch(query.trim());
@@ -109,13 +127,13 @@ export default function HomePage() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
       <header className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
           Quick-Commerce Price Compare
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Compare live grocery prices across Blinkit, Zepto, and Instamart.
+          Compare grocery prices across Blinkit, Zepto, and Instamart.
         </p>
       </header>
 
@@ -158,7 +176,7 @@ export default function HomePage() {
             value={platform}
             onChange={(e) => setPlatform(e.target.value)}
             aria-label="Filter by platform"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700"
+            className="min-w-[140px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 sm:flex-none"
           >
             <option value="">All platforms</option>
             <option value="Blinkit">Blinkit</option>
@@ -171,7 +189,7 @@ export default function HomePage() {
             onChange={(e) => setSort(e.target.value)}
             aria-label="Sort by price"
             disabled={smartSearch && Boolean(aiStatus)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50"
+            className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50 sm:flex-none"
           >
             <option value="">Sort: Default</option>
             <option value="price_asc">Price: Low to High</option>
@@ -207,25 +225,39 @@ export default function HomePage() {
       </section>
 
       {error && (
-        <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
-          {error}
+        <div className="mb-6 flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 sm:flex-row sm:items-center">
+          <span>Could not load products: {error}</span>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="rounded-lg bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-800"
+          >
+            Retry
+          </button>
         </div>
       )}
 
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white p-4"
-            >
-              <div className="mb-4 h-20 rounded-lg bg-slate-100" />
-              <div className="mb-2 h-10 rounded bg-slate-100" />
-              <div className="h-10 rounded bg-slate-100" />
-            </div>
-          ))}
+        <div>
+          {isInitialLoad && (
+            <p className="mb-4 text-center text-sm font-medium text-slate-600">
+              Waking up the server, this can take up to a minute...
+            </p>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3].map((n) => (
+              <div
+                key={n}
+                className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white p-4"
+              >
+                <div className="mb-4 h-20 rounded-lg bg-slate-100" />
+                <div className="mb-2 h-10 rounded bg-slate-100" />
+                <div className="h-10 rounded bg-slate-100" />
+              </div>
+            ))}
+          </div>
         </div>
-      ) : products.length === 0 ? (
+      ) : !error && products.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
           <p className="text-base font-medium text-slate-700">No products found</p>
           <p className="mt-1 text-sm text-slate-500">

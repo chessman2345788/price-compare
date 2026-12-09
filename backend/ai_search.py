@@ -60,5 +60,5 @@ def parse_search_query(query: str) -> tuple[SearchFilters, bool]:
         parsed = json.loads(raw_text)
         filters = SearchFilters.model_validate(parsed)
         return filters, True
-    except (requests.RequestException, KeyError, IndexError, ValueError, ValidationError):
+    except (requests.RequestException, KeyError, IndexError, TypeError, ValueError, ValidationError):
         return fallback, False
