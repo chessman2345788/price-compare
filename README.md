@@ -1,6 +1,6 @@
 # Quick-Commerce Price Comparison
 
-Compare grocery prices, discounts, and stock availability across **Blinkit**, **Zepto**, and **Instamart**, with an optional **✨ Smart search** powered by Gemini.
+Compare grocery prices, discounts, delivery time, delivery fees, and stock availability across **Blinkit**, **Zepto**, and **Instamart**, with **✨ Smart search** powered by Gemini and live price refresh.
 
 ## Architecture
 
@@ -9,14 +9,15 @@ Compare grocery prices, discounts, and stock availability across **Blinkit**, **
 |  Frontend (Next.js App)   | -------------------------> |   Backend (FastAPI API)      |
 |  - page.js (search/sort)  | <------------------------- |   - GET  /api/products       |
 |  - ProductCard.js         |                            |   - POST /api/ai-search      |
-+---------------------------+                            +--------------+---------------+
++---------------------------+                            |   - POST /api/refresh        |
+                                                         +--------------+---------------+
                                                                         |
                                                 +-----------------------+-----------------------+
                                                 |                                               |
                                                 v                                               v
                                   +---------------------------+                   +---------------------------+
                                   |  SQLAlchemy + SQLite/PG   |                   |  ai_search.py (Gemini)    |
-                                  |  - platforms              |                   |  - NL query -> JSON       |
+                                  |  - platforms (+delivery)  |                   |  - NL query -> JSON       |
                                   |  - products               |                   |  - Pydantic validation    |
                                   |  - product_prices         |                   |  - Keyword fallback       |
                                   +---------------------------+                   +---------------------------+
@@ -26,24 +27,24 @@ Compare grocery prices, discounts, and stock availability across **Blinkit**, **
 
 ```
 price-compare/
-├── README.md                  # Architecture, setup, API docs, data approach, and deployment guide
-├── EXPLANATION.md             # Interview-ready walkthrough, SQL vs MongoDB rationale, and Q&A
+├── README.md                  # Architecture, setup, API docs, extraction pipeline, and deployment
+├── EXPLANATION.md             # Interview walkthrough, SQL vs MongoDB rationale, and 13 Q&As
 ├── .gitignore                 # Excludes .env, .env.local, SQLite DB, .venv, node_modules, .next
 ├── backend/
 │   ├── main.py                # FastAPI app, CORS, search logic, startup seeding, and API routes
 │   ├── models.py              # SQLAlchemy engine, session helper, and 3 relational table models
-│   ├── seed.py                # Populates 3 platforms, 10 products, and 30 sample price rows
+│   ├── seed.py                # Populates 3 platforms (with delivery time/fee), 10 products, 30 prices
 │   ├── ai_search.py           # Converts natural-language query to validated filters + fallback
-│   ├── scraper.py             # Mock catalog feed + permitted real-data collection example
-│   ├── requirements.txt       # Python packages used by the backend (FastAPI, SQLAlchemy, etc.)
+│   ├── scraper.py             # Runnable extraction/matching pipeline demo + refresh_prices()
+│   ├── requirements.txt       # Python packages used by the backend (FastAPI, SQLAlchemy, BS4, etc.)
 │   └── .env.example           # Placeholder backend environment variables
 └── frontend/
     ├── app/
-    │   ├── page.js            # Main UI: search, Smart search toggle, filters, sort, cold-start/retry states
+    │   ├── page.js            # Main UI: search, Smart search, filters, sort, Refresh prices button
     │   ├── layout.js          # Root Next.js layout and metadata
     │   └── globals.css        # Tailwind CSS entry point
     ├── components/
-    │   └── ProductCard.js     # Product card with per-platform rows, discount %, and Best price badge
+    │   └── ProductCard.js     # Card with prices, discount %, delivery time/fee, Best price & Fastest badges
     ├── package.json           # Frontend scripts and Next.js / React / Tailwind dependencies
     ├── postcss.config.mjs     # PostCSS configuration for Tailwind CSS v4
     └── .env.example           # Placeholder frontend environment variable (NEXT_PUBLIC_API_URL)
@@ -51,7 +52,7 @@ price-compare/
 
 ## Database Schema
 
-- `platforms(id, name)` — unique quick-commerce platforms (`Blinkit`, `Zepto`, `Instamart`).
+- `platforms(id, name, delivery_minutes, delivery_fee)` — platforms (`Blinkit` 10 min / ₹15, `Zepto` 8 min / ₹19, `Instamart` 15 min / ₹10).
 - `products(id, name, image_url)` — normalized product catalog.
 - `product_prices(id, product_id, platform_id, price, mrp, in_stock, last_updated)` — per-platform pricing and stock snapshots.
 - **Discount %** is calculated on read from `price` and `mrp` (`round((mrp - price) / mrp * 100)`), not stored.
@@ -60,16 +61,24 @@ price-compare/
 
 - `GET /` — Health check (`{"status": "ok"}`).
 - `GET /api/products?q=&platform=&sort=price_asc|price_desc&in_stock=&max_price=`
-  - Returns matching products with platform price rows, `discount_percent`, `in_stock`, UTC `last_updated`, `lowest_price`, and `best_platform` (lowest **in-stock** price).
+  - Returns matching products with platform prices, `delivery_minutes`, `delivery_fee`, `discount_percent`, `in_stock`, UTC `last_updated`, `lowest_price`, `best_platform`, `fastest_minutes`, and `savings`.
 - `POST /api/ai-search` — Body: `{"query": "cheap cooking oil under 150", "platform": null, "in_stock": null}`
   - Uses `ai_search.py` to parse natural language into `{keyword, max_price, sort, in_stock_only}`, validates with Pydantic, and reuses `search_products()`. Falls back to keyword search if `AI_API_KEY` is missing or the call fails.
+- `POST /api/refresh` — Calls `refresh_prices()` in `scraper.py` to apply small realistic price updates and set `last_updated` to now, then returns `{"status": "ok", "updated": 30}`.
 
-## Data Extraction Approach
+## Data Extraction Approach & Matching Pipeline (`backend/scraper.py`)
 
-- **Permitted sources only:** Collect data exclusively via official partner/affiliate APIs or public feeds permitted by `robots.txt` and Terms of Service (no CAPTCHA or anti-bot bypasses).
-- **Retries & rate limits:** `scraper.py` uses `requests.get(..., timeout=5)`, exponential backoff on `429` responses, error handling (`raise_for_status()`), and polite delays between paginated requests.
-- **Scheduled refresh:** Run a cron job (e.g., Render Cron Job every 15–30 minutes) to refresh `product_prices` and `last_updated`.
-- **Product matching:** Match identical items across platforms by EAN/barcode when available, or by `normalize_product_key()` (lowercasing, stripping punctuation, and standardizing units like `"500 ml"` -> `"500ml"`).
+`python scraper.py` runs a 6-step extraction pipeline demo:
+1. `fetch()` — Returns sample JSON and HTML payloads (plus a commented permitted `requests.get` loop with `timeout`, retries on `429`, and polite delays; real use requires permission, ToS, and `robots.txt` compliance—no CAPTCHA/anti-bot bypass).
+2. `parse_json()` — Extracts `name`, `price`, `mrp`, `in_stock` from JSON.
+3. `parse_html()` — Extracts the same fields from HTML using `BeautifulSoup`.
+4. `normalize()` — Cleans names/sizes and converts price strings (`"₹32.00"`, `"Rs. 34"`) to floats.
+5. `match_products()` — Normalizes names (lowercase, remove punctuation/extra spaces, convert `"0.5 l"` → `"500ml"`, `"1000 g"` → `"1kg"`) so `"Amul Milk 500 ml"`, `"Amul Milk (0.5 L)"`, and `"Amul Milk 500ml"` map to one product row.
+6. `save_to_db()` — Upserts matched products and platform prices with fresh `last_updated` timestamps.
+
+### Scheduled Price Refresh
+- Locally/in the UI, clicking **Refresh prices** calls `POST /api/refresh`.
+- In production, keep prices fresh without a scheduler library by configuring a **cron job** (e.g., Render Cron Job or system `crontab`: `*/15 * * * * curl -X POST https://<your-api>/api/refresh` or running `python scraper.py` every 15 minutes).
 
 ## Environment Variables
 
@@ -91,6 +100,7 @@ python -m venv .venv
 pip install -r requirements.txt
 cp .env.example .env
 python seed.py
+python scraper.py   # optional: runs the extraction + matching demo
 uvicorn main:app --reload --port 8000
 ```
 
