@@ -1,5 +1,6 @@
 import os
 from contextlib import asynccontextmanager
+from datetime import timezone
 from typing import Literal, Optional
 
 from dotenv import load_dotenv
@@ -71,13 +72,17 @@ def search_products(
             if in_stock is True and not entry.in_stock:
                 continue
 
+            last_updated = entry.last_updated
+            if last_updated.tzinfo is None:
+                last_updated = last_updated.replace(tzinfo=timezone.utc)
+
             price_rows.append({
                 "platform": entry.platform.name,
                 "price": entry.price,
                 "mrp": entry.mrp,
                 "discount_percent": calculate_discount(entry.price, entry.mrp),
                 "in_stock": entry.in_stock,
-                "last_updated": entry.last_updated.isoformat(),
+                "last_updated": last_updated.isoformat(),
             })
 
         if not price_rows:
