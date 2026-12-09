@@ -5,8 +5,10 @@ from typing import Literal, Optional
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 
+from ai_search import parse_search_query
 from models import Product, ProductPrice, get_db
 from seed import seed_database
 
@@ -147,3 +149,37 @@ def get_products(
         return {"products": items, "count": len(items)}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to fetch products: {exc}")
+
+
+class AISearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=200)
+    platform: Optional[str] = Field(default=None, max_length=50)
+    in_stock: Optional[bool] = None
+
+
+@app.post("/api/ai-search")
+def ai_search(payload: AISearchRequest, db: Session = Depends(get_db)):
+    query_text = payload.query.strip()
+    if not query_text:
+        raise HTTPException(status_code=400, detail="Query cannot be empty.")
+
+    filters, used_ai = parse_search_query(query_text)
+    effective_in_stock = True if (filters.in_stock_only or payload.in_stock) else None
+
+    try:
+        items = search_products(
+            db=db,
+            q=filters.keyword,
+            platform=payload.platform,
+            sort=filters.sort,
+            in_stock=effective_in_stock,
+            max_price=filters.max_price,
+        )
+        return {
+            "filters": filters.model_dump(),
+            "used_ai": used_ai,
+            "products": items,
+            "count": len(items),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"AI search failed: {exc}")
