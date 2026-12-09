@@ -25,7 +25,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Quick-Commerce Price Comparison API", lifespan=lifespan)
 
 frontend_url = os.getenv("FRONTEND_URL", "")
-allowed_origins = [u.strip() for u in frontend_url.split(",") if u.strip()] or ["*"]
+allowed_origins = [u.strip().rstrip("/") for u in frontend_url.split(",") if u.strip()] or ["*"]
 if "http://localhost:3000" in allowed_origins and "http://127.0.0.1:3000" not in allowed_origins:
     allowed_origins.append("http://127.0.0.1:3000")
 

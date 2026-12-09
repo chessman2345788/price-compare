@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import ProductCard from "../components/ProductCard";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
 function formatUnderstoodSummary(filters) {
   if (!filters) return "";
