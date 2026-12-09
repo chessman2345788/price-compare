@@ -26,68 +26,60 @@ Compare grocery prices, discounts, and stock availability across **Blinkit**, **
 
 ```
 price-compare/
-├── README.md                  # Architecture, setup, API docs, and deployment guide
-├── EXPLANATION.md             # Interview-ready walkthrough and Q&A
-├── .gitignore                 # Excludes .env, SQLite DB, node_modules, __pycache__, .next
+├── README.md                  # Architecture, setup, API docs, data approach, and deployment guide
+├── EXPLANATION.md             # Interview-ready walkthrough, SQL vs MongoDB rationale, and Q&A
+├── .gitignore                 # Excludes .env, .env.local, SQLite DB, .venv, node_modules, .next
 ├── backend/
-│   ├── main.py                # FastAPI app, CORS, search logic, and all API routes
-│   ├── models.py              # SQLAlchemy engine, session helper, and 3 table models
-│   ├── seed.py                # Populates 3 platforms, 10 products, and sample prices
+│   ├── main.py                # FastAPI app, CORS, search logic, startup seeding, and API routes
+│   ├── models.py              # SQLAlchemy engine, session helper, and 3 relational table models
+│   ├── seed.py                # Populates 3 platforms, 10 products, and 30 sample price rows
 │   ├── ai_search.py           # Converts natural-language query to validated filters + fallback
-│   ├── scraper.py             # Mock catalog feed + permitted real-scraping example
-│   ├── requirements.txt       # Python dependencies for FastAPI, SQLAlchemy, and requests
-│   └── .env.example           # Sample backend environment variables
+│   ├── scraper.py             # Mock catalog feed + permitted real-data collection example
+│   ├── requirements.txt       # Python packages used by the backend (FastAPI, SQLAlchemy, etc.)
+│   └── .env.example           # Placeholder backend environment variables
 └── frontend/
     ├── app/
-    │   ├── page.js            # Main UI with search, Smart search toggle, filters, and sort
-    │   ├── layout.js          # Root Next.js layout and page metadata
+    │   ├── page.js            # Main UI: search, Smart search toggle, filters, sort, cold-start/retry states
+    │   ├── layout.js          # Root Next.js layout and metadata
     │   └── globals.css        # Tailwind CSS entry point
     ├── components/
-    │   └── ProductCard.js     # Product card showing per-platform prices and Best price badge
-    ├── package.json           # Frontend scripts and Next.js / Tailwind dependencies
-    ├── postcss.config.mjs     # PostCSS config for Tailwind v4
-    └── .env.example           # Sample frontend environment variable (NEXT_PUBLIC_API_URL)
+    │   └── ProductCard.js     # Product card with per-platform rows, discount %, and Best price badge
+    ├── package.json           # Frontend scripts and Next.js / React / Tailwind dependencies
+    ├── postcss.config.mjs     # PostCSS configuration for Tailwind CSS v4
+    └── .env.example           # Placeholder frontend environment variable (NEXT_PUBLIC_API_URL)
 ```
 
 ## Database Schema
 
-- `platforms(id, name)` — stores unique quick-commerce platforms (`Blinkit`, `Zepto`, `Instamart`).
-- `products(id, name, image_url)` — stores normalized catalog items.
-- `product_prices(id, product_id, platform_id, price, mrp, in_stock, last_updated)` — stores per-platform pricing and stock snapshots.
-- **Discount %** is calculated dynamically from `price` and `mrp` rather than stored, preventing stale derived columns.
+- `platforms(id, name)` — unique quick-commerce platforms (`Blinkit`, `Zepto`, `Instamart`).
+- `products(id, name, image_url)` — normalized product catalog.
+- `product_prices(id, product_id, platform_id, price, mrp, in_stock, last_updated)` — per-platform pricing and stock snapshots.
+- **Discount %** is calculated on read from `price` and `mrp` (`round((mrp - price) / mrp * 100)`), not stored.
 
-## API Endpoints
+## API List
 
 - `GET /` — Health check (`{"status": "ok"}`).
 - `GET /api/products?q=&platform=&sort=price_asc|price_desc&in_stock=&max_price=`
-  - Returns matching products with platform price rows, calculated `discount_percent`, `in_stock`, `last_updated`, `lowest_price`, and `best_platform` (lowest **in-stock** price).
+  - Returns matching products with platform price rows, `discount_percent`, `in_stock`, UTC `last_updated`, `lowest_price`, and `best_platform` (lowest **in-stock** price).
 - `POST /api/ai-search` — Body: `{"query": "cheap cooking oil under 150", "platform": null, "in_stock": null}`
-  - Parses natural language into `{keyword, max_price, sort, in_stock_only}`, validates with Pydantic, and calls the same `search_products()` function as `/api/products`.
+  - Uses `ai_search.py` to parse natural language into `{keyword, max_price, sort, in_stock_only}`, validates with Pydantic, and reuses `search_products()`. Falls back to keyword search if `AI_API_KEY` is missing or the call fails.
 
-## AI Search Flow
+## Data Extraction Approach
 
-1. User enables **✨ Smart search** and submits `"cheap cooking oil under 150"`.
-2. `ai_search.py` sends the query to Gemini (`gemini-2.5-flash`) requesting structured JSON.
-3. Response JSON is validated against `SearchFilters` (Pydantic).
-4. `main.py` passes the validated filters into `search_products(...)` — the exact same query engine used by `GET /api/products`.
-5. If `AI_API_KEY` is missing, invalid, or times out, `ai_search.py` falls back cleanly to a normal keyword search (`keyword = query`).
-
-## How Real Scraping Would Work
-
-- **Permitted sources only:** Use official partner APIs or public catalog feeds allowed by `robots.txt` and platform Terms of Service (never bypass CAPTCHAs or anti-bot walls).
-- **Resilience:** `scraper.py` demonstrates `requests.get(..., timeout=5)`, retry/backoff on `429` rate limits, JSON validation, and pagination loops.
-- **Scheduled refresh:** Run a cron job (e.g., every 15–30 minutes via Render Cron Jobs) to refresh `product_prices` and `last_updated`.
-- **Product matching:** Normalize product titles to lowercase and standardize units (`"500 ml"` -> `"500ml"`) so identical items across platforms map to one `products` row.
+- **Permitted sources only:** Collect data exclusively via official partner/affiliate APIs or public feeds permitted by `robots.txt` and Terms of Service (no CAPTCHA or anti-bot bypasses).
+- **Retries & rate limits:** `scraper.py` uses `requests.get(..., timeout=5)`, exponential backoff on `429` responses, error handling (`raise_for_status()`), and polite delays between paginated requests.
+- **Scheduled refresh:** Run a cron job (e.g., Render Cron Job every 15–30 minutes) to refresh `product_prices` and `last_updated`.
+- **Product matching:** Match identical items across platforms by EAN/barcode when available, or by `normalize_product_key()` (lowercasing, stripping punctuation, and standardizing units like `"500 ml"` -> `"500ml"`).
 
 ## Environment Variables
 
 ### Backend (`backend/.env`)
-- `DATABASE_URL` — Defaults to `sqlite:///./prices.db`. Set to a PostgreSQL URL in production.
-- `AI_API_KEY` — Gemini API key for `/api/ai-search` (optional; falls back to keyword search if missing).
-- `FRONTEND_URL` — Allowed CORS origin(s), e.g., `http://localhost:3000` or your Vercel URL.
+- `DATABASE_URL` — Defaults to `sqlite:///./prices.db` (or set a PostgreSQL URL).
+- `AI_API_KEY` — Gemini API key (`AIza...`) for `/api/ai-search` (optional; falls back to keyword search if missing/invalid).
+- `FRONTEND_URL` — Allowed CORS origin(s), comma-separated (trailing slashes stripped automatically).
 
 ### Frontend (`frontend/.env.local`)
-- `NEXT_PUBLIC_API_URL` — Backend base URL (e.g., `http://localhost:8000` locally or your Render URL in production).
+- `NEXT_PUBLIC_API_URL` — Backend base URL (trailing slashes stripped automatically). Required; no localhost URL is hardcoded in frontend source.
 
 ## How to Run Locally
 
@@ -113,25 +105,20 @@ Open `http://localhost:3000`.
 
 ## Deployment Steps
 
-### 1. Push to GitHub
-```bash
-git remote add origin https://github.com/<your-username>/price-compare.git
-git branch -M main
-git push -u origin main
-```
+> **Note on Render Free Tier:** Free Render services sleep after 15 minutes of inactivity and need **about a minute to wake up** on the first request. The frontend displays `"Waking up the server, this can take up to a minute..."` during the initial load and offers a **Retry** button if a request fails.
 
-### 2. Deploy Backend on Render
-1. Create a new **Web Service** on Render connected to your GitHub repo.
+### 1. Deploy Backend on Render
+1. Create a **Web Service** on Render from your GitHub repo.
 2. Set **Root Directory** to `backend`.
-3. **Build Command:** `pip install -r requirements.txt` (if using PostgreSQL, also add `psycopg2-binary` to `requirements.txt`).
+3. **Build Command:** `pip install -r requirements.txt`
 4. **Start Command:** `uvicorn main:app --host 0.0.0.0 --port $PORT`
 5. Add **Environment Variables**:
+   - `DATABASE_URL`: `sqlite:///./prices.db`
    - `AI_API_KEY`: `<your-gemini-api-key>`
    - `FRONTEND_URL`: `https://<your-vercel-app>.vercel.app`
-   - `DATABASE_URL`: `sqlite:///./prices.db` (or your Render PostgreSQL External/Internal URL)
-6. Note: `main.py` automatically creates tables and seeds sample data on startup if the database is empty.
+6. On startup, `main.py` automatically creates tables and seeds sample data if the database is empty.
 
-### 3. Deploy Frontend on Vercel
+### 2. Deploy Frontend on Vercel
 1. Import the same GitHub repo on Vercel.
 2. Set **Root Directory** to `frontend`.
 3. Add **Environment Variable**:

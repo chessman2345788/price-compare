@@ -1,92 +1,93 @@
 # Project Explanation & Interview Guide
 
 ## 1. End-to-End Overview
-This application lets users compare grocery prices, discounts, and stock status across **Blinkit**, **Zepto**, and **Instamart** from one screen. When the Next.js frontend (`page.js`) loads or the user applies search, platform, sort, or stock filters, it calls the FastAPI backend (`main.py`), which queries the SQLAlchemy database (`models.py`) populated by `seed.py` and `scraper.py`, computes each product's discount percentage and lowest **in-stock** price, and returns clean JSON rendered as responsive cards (`ProductCard.js`). If the user toggles **✨ Smart search**, the query goes to `/api/ai-search`, where `ai_search.py` asks Gemini to turn natural language (like `"cheap cooking oil under 150"`) into structured JSON filters, validates them with Pydantic, and reuses the exact same search function—falling back safely to keyword search if the API key is missing or the request fails.
+This application compares grocery prices, discounts, and stock availability across **Blinkit**, **Zepto**, and **Instamart**. The Next.js frontend (`page.js`) reads `NEXT_PUBLIC_API_URL` from the environment and queries the FastAPI backend (`main.py`), showing a cold-start message (`"Waking up the server, this can take up to a minute..."`) during the initial load and a **Retry** button if a request fails. FastAPI queries the SQLAlchemy database (`models.py`) seeded on startup by `seed.py` and `scraper.py`, computes each product's discount percentage and lowest **in-stock** price, and returns JSON rendered as responsive cards (`ProductCard.js`). When **✨ Smart search** is toggled on, `/api/ai-search` uses `ai_search.py` to convert natural language into Pydantic-validated JSON filters via Gemini and passes them into the same `search_products()` engine—falling back cleanly to keyword search if `AI_API_KEY` is missing or the call fails.
 
 ---
 
 ## 2. File-by-File Explanation
 
-- **`.gitignore`**: Keeps secrets (`.env`), generated SQLite databases (`*.db`), Python virtual environments/caches (`.venv/`, `__pycache__/`), and Node build folders (`node_modules/`, `.next/`) out of Git.
-- **`backend/models.py`**: Connects SQLAlchemy to SQLite (or PostgreSQL if `DATABASE_URL` is set) and defines three tables: `Platform`, `Product`, and `ProductPrice`, plus `init_db()` and `get_db()`.
-- **`backend/scraper.py`**: Holds `fetch_mock_data()`, which supplies normalized product price snapshots, along with `normalize_product_key()` and `fetch_permitted_feed_example()` showing how real permitted JSON feeds would be fetched with timeouts, rate-limit backoff, and pagination.
-- **`backend/seed.py`**: Reads `fetch_mock_data()` and inserts the 3 platforms, 10 products, and 30 price rows with staggered `last_updated` timestamps when the database is empty.
-- **`backend/ai_search.py`**: Contains `parse_search_query()`, which sends the user's natural-language query to Gemini, validates the returned JSON against the `SearchFilters` Pydantic schema, and falls back to keyword search on any failure.
-- **`backend/main.py`**: Defines the FastAPI app, CORS rules, startup seeding, `search_products()` query engine, `GET /api/products`, and `POST /api/ai-search`.
-- **`backend/requirements.txt` & `backend/.env.example`**: Pin the Python packages and document required backend environment variables.
-- **`frontend/app/layout.js` & `globals.css`**: Set up the root HTML shell, metadata, and Tailwind CSS styles.
-- **`frontend/app/page.js`**: Main client page managing search input, the **✨ Smart search** toggle, platform/sort/in-stock controls, loading/empty states, and the `"Understood: ..."` AI summary banner.
-- **`frontend/components/ProductCard.js`**: Displays a single product's image, name, and per-platform rows with MRP strikethrough, calculated discount %, stock status, `"Updated X min ago"`, and green `"Best price"` highlighting.
-- **`frontend/.env.example`**: Documents `NEXT_PUBLIC_API_URL` so the frontend knows where the FastAPI backend lives.
+- **`.gitignore`**: Keeps secrets (`.env`, `.env.local`), generated SQLite databases (`*.db`), Python virtual environments/caches (`.venv/`, `__pycache__/`), and Node build artifacts (`node_modules/`, `.next/`) out of Git.
+- **`backend/models.py`**: Connects SQLAlchemy to SQLite (or PostgreSQL via `DATABASE_URL`) and defines three tables: `Platform`, `Product`, and `ProductPrice`, plus `init_db()` and `get_db()`.
+- **`backend/scraper.py`**: Provides `fetch_mock_data()` for normalized catalog rows, along with `normalize_product_key()` and `fetch_permitted_feed_example()` showing how permitted JSON feeds are fetched with timeouts, `429` retries, and pagination.
+- **`backend/seed.py`**: Calls `init_db()` and inserts 3 platforms, 10 products, and 30 price rows with staggered timestamps when the database is empty.
+- **`backend/ai_search.py`**: Implements `parse_search_query()`, calling Gemini REST API (`gemini-2.5-flash`), validating JSON with Pydantic `SearchFilters`, and falling back to keyword search on missing keys, HTTP errors, or invalid JSON/types.
+- **`backend/main.py`**: Defines the FastAPI app, startup seeding (`lifespan`), CORS using `FRONTEND_URL` (trailing slashes stripped), `search_products()`, `GET /`, `GET /api/products`, and `POST /api/ai-search`.
+- **`backend/requirements.txt` & `backend/.env.example`**: List only the packages imported by the backend and placeholder environment variables.
+- **`frontend/app/layout.js` & `globals.css`**: Configure root HTML metadata and Tailwind CSS v4.
+- **`frontend/app/page.js`**: Client page reading `NEXT_PUBLIC_API_URL` (no hardcoded localhost), managing search, **✨ Smart search** toggle, platform/sort/in-stock filters, `"Understood: ..."` banner, initial cold-start loading state, empty state, and error banner with **Retry**.
+- **`frontend/components/ProductCard.js`**: Displays product image, name, and per-platform rows with MRP strikethrough, calculated discount %, stock badge, `"Updated X min ago"`, and green `"Best price"` highlight.
+- **`frontend/.env.example`**: Placeholder config for `NEXT_PUBLIC_API_URL`.
 
 ---
 
 ## 3. How the Lowest-Price Logic Works
 
 Inside `search_products()` in `backend/main.py`:
-1. Each product's `ProductPrice` rows are filtered by `platform` and `in_stock` (if selected).
-2. Next, we collect only available options: `in_stock_rows = [p for p in price_rows if p["in_stock"]]`.
-3. We pick `best_row = min(in_stock_rows, key=lambda p: p["price"])` if `in_stock_rows` is non-empty; otherwise `lowest_price` and `best_platform` are `None`.
-4. Why in-stock only? In our seed data, **Britannia Bread 400g** is ₹47 on Zepto (out of stock) and ₹49 on Instamart (in stock). Highlighting ₹47 would mislead the shopper, so the backend marks **Instamart (₹49)** as `best_platform`.
-5. In `ProductCard.js`, any row with `row.in_stock && row.price === product.lowest_price` gets the green background and `"Best price"` badge—which also handles ties cleanly (like Maggi 70g at ₹14 on both Blinkit and Instamart).
+1. Each product's `ProductPrice` rows are filtered by `platform` and `in_stock` (if provided).
+2. We collect only available listings: `in_stock_rows = [p for p in price_rows if p["in_stock"]]`.
+3. `best_row = min(in_stock_rows, key=lambda p: p["price"])` sets `lowest_price` and `best_platform` (or `None` if all rows are out of stock).
+4. Example: **Britannia Bread 400g** is ₹47 on Zepto (out of stock) and ₹49 on Instamart (in stock), so the backend skips Zepto and picks **Instamart (₹49)**.
+5. `ProductCard.js` highlights every in-stock row matching `product.lowest_price`, which handles ties cleanly (like Maggi 70g at ₹14 on both Blinkit and Instamart).
 
 ---
 
 ## 4. How the AI Search Works & Its Fallback
 
-1. **Structured extraction**: When Smart search is enabled, `POST /api/ai-search` passes the query string to `parse_search_query()` in `backend/ai_search.py`.
-2. **Gemini API call**: It calls Gemini (`gemini-2.5-flash`) with `responseMimeType: "application/json"` and `temperature: 0`, asking for four fields: `keyword`, `max_price`, `sort` (`price_asc` or `price_desc`), and `in_stock_only`.
-3. **Validation**: The JSON is validated using Pydantic (`SearchFilters`). Invalid types or negative `max_price` values raise a `ValidationError` instead of reaching the database query.
-4. **Reuse**: `main.py` feeds the validated filters into the exact same `search_products()` helper used by `/api/products`, avoiding duplicate filtering code.
-5. **Fallback**: If `AI_API_KEY` is missing, the network call times out (`timeout=8`), or Gemini returns malformed JSON, `parse_search_query()` catches the error and returns `(SearchFilters(keyword=query), False)`. The API still succeeds with `200 OK`, and the UI shows a `"Keyword fallback"` banner instead of crashing.
+1. **Structured extraction**: When **✨ Smart search** is enabled, `POST /api/ai-search` sends the query to `parse_search_query()` in `backend/ai_search.py`.
+2. **Gemini API call**: Gemini receives a strict prompt with `responseMimeType: "application/json"` and `temperature: 0` to extract `keyword`, `max_price`, `sort`, and `in_stock_only`.
+3. **Validation**: `SearchFilters.model_validate(...)` enforces valid types (`Literal["price_asc", "price_desc"]`, `max_price > 0`, `bool`).
+4. **Reuse**: `main.py` passes the validated filters into `search_products()`—the same query engine used by `GET /api/products`.
+5. **Fallback**: If `AI_API_KEY` is missing, invalid, times out (`timeout=8`), or returns malformed JSON, `parse_search_query()` catches the error and returns `(SearchFilters(keyword=query), False)`. The endpoint still returns `200 OK`, and the UI shows a `"Keyword fallback"` banner.
 
 ---
 
 ## 5. Collecting Real Data from Blinkit/Zepto (Permitted Methods)
 
-- **Permitted sources only**: Use official partner/affiliate APIs, merchant feeds, or publicly accessible endpoints permitted by `robots.txt` and Terms of Service. Never bypass CAPTCHAs or anti-bot protections.
-- **Reliable HTTP fetching**: Use `requests` with explicit timeouts (`timeout=5`), retries with exponential backoff on `429 Too Many Requests`, pagination loops, and polite delays (`time.sleep`) between pages.
-- **Scheduling**: Run a scheduled worker (e.g., Render Cron Job or Linux `cron` every 15–30 minutes) that upserts fresh `ProductPrice` rows and updates `last_updated`.
-- **Product matching**: Platforms format names differently (e.g., `"Amul Taaza Milk 500 ml"` vs `"Amul Milk - 500ml"`). `normalize_product_key()` lowercases text, strips punctuation, and standardizes units (`"500 ml"` -> `"500ml"`) so prices from all platforms attach to the same `Product` row.
+- **Permitted sources only**: Use official partner/affiliate APIs or public feeds allowed by `robots.txt` and Terms of Service—never bypass CAPTCHAs or anti-bot walls.
+- **Resilient fetching**: Use `requests` with explicit timeouts (`timeout=5`), exponential backoff on `429` rate limits, pagination loops, and short delays between pages.
+- **Scheduling**: Run a scheduled job (e.g., Render Cron Job every 15–30 minutes) to upsert `ProductPrice` rows and update `last_updated`.
+- **Product matching**: Match by barcode/EAN first; otherwise normalize names to lowercase without punctuation and standardize units (`"500 ml"` -> `"500ml"`) via `normalize_product_key()`.
 
 ---
 
-## 6. Why the Database Is Designed This Way
+## 6. Why the Database Is Designed This Way (and Why SQL + SQLite Here Instead of MongoDB?)
 
-- **Three normalized tables (`platforms`, `products`, `product_prices`)**: Storing platform names in `platforms` and product info in `products` avoids repeating `"Amul Milk 500ml"` or image URLs across every price snapshot, and makes adding a 4th platform (like BigBasket) zero-schema-change.
-- **Discount % is calculated, not stored**: Storing `discount_percent` alongside `price` and `mrp` creates duplicate truth—if `price` changes and `discount_percent` isn't updated, data becomes inconsistent. Computing it on read keeps the data consistent.
-- **SQLAlchemy abstraction**: Developing locally on SQLite requires zero setup, and switching to PostgreSQL in production only requires setting `DATABASE_URL`.
+- **Why SQL (and SQLite here) instead of MongoDB?**
+  1. **Relational structure**: Our data is inherently relational—many `product_prices` rows link a `product` to a `platform`. Foreign keys (`product_id`, `platform_id`) prevent orphaned records and avoid duplicating product names, images, and platform names in every price snapshot.
+  2. **Zero-setup portability**: SQLite runs inside the Python process with zero external database server, making local setup and Render demo deployment effortless. Because SQLAlchemy abstracts the database layer, switching to PostgreSQL in production is a single `DATABASE_URL` env var change, whereas MongoDB would require provisioning an Atlas cluster or running `mongod` separately.
+- **Discount % is calculated, not stored**: Computing `discount_percent` on read from `price` and `mrp` prevents stale data if prices update.
 
 ---
 
 ## 7. 10 Likely Interview Questions & Short Answers
 
-1. **Why did you separate `platforms`, `products`, and `product_prices` instead of using one flat table?**
-   A single table duplicates product names, images, and platform names on every row and risks update anomalies. Normalizing into three tables keeps product metadata in one place and lets us add new platforms without changing the schema.
+1. **Why SQL (and SQLite) instead of MongoDB?**
+   Our data is strictly relational (`platforms` ↔ `product_prices` ↔ `products`), so foreign keys prevent duplicate product metadata and keep price comparisons clean. SQLite needs zero external server setup locally or on Render, and SQLAlchemy lets us switch to PostgreSQL via `DATABASE_URL` with no code changes.
 
 2. **Why isn't `discount_percent` stored as a column in `product_prices`?**
-   Because it is strictly derived from `price` and `mrp`. Calculating it on the fly guarantees it can never go out of sync with the price.
+   It is derived from `price` and `mrp`. Calculating it dynamically guarantees it never drifts out of sync when a price changes.
 
 3. **How do you handle a product that is cheapest on a platform where it's out of stock?**
-   `search_products()` filters to `in_stock == True` before running `min(..., key=price)`. So an out-of-stock ₹47 listing is ignored, and the lowest available price (e.g., ₹49) wins `best_platform`.
+   `search_products()` filters to `in_stock == True` before calling `min(..., key=price)`, so out-of-stock prices are never highlighted as `best_platform`.
 
 4. **Why does `models.py` pass `check_same_thread=False` only for SQLite?**
-   FastAPI handles requests across worker threads, and SQLite's default driver blocks cross-thread connection use. PostgreSQL drivers don't need or accept that flag, so we apply it conditionally when `DATABASE_URL` starts with `sqlite`.
+   FastAPI handles requests across threads, and SQLite's driver blocks cross-thread connections by default. PostgreSQL drivers don't accept that argument, so we apply it conditionally when `DATABASE_URL` starts with `sqlite`.
 
 5. **How do you prevent the LLM from breaking your backend during AI search?**
-   By enforcing JSON output from Gemini and validating it with a strict Pydantic `SearchFilters` model (`Literal["price_asc", "price_desc"]`, `max_price > 0`, `bool`). Any invalid output triggers the keyword fallback instead of a 500 error.
+   Gemini output is validated against Pydantic's `SearchFilters` model (`Literal`, `gt=0`, `bool`). Any invalid shape or value triggers the keyword fallback instead of a server error.
 
-6. **What happens if `AI_API_KEY` is missing or Gemini goes down in production?**
-   `parse_search_query()` catches missing keys, timeouts, and parsing errors and returns `used_ai=False` with a simple keyword filter, so users still get search results.
+6. **What happens if `AI_API_KEY` is missing or Gemini fails in production?**
+   `parse_search_query()` catches missing keys, network errors, timeouts, and validation failures, returning `used_ai=False` with a keyword filter so search still works.
 
-7. **Why did both `/api/products` and `/api/ai-search` call the same `search_products()` function?**
-   To keep a single source of truth for filtering, discount calculation, best-price selection, and sorting—avoiding duplicated logic or mismatched behavior between normal and smart search.
+7. **Why do `/api/products` and `/api/ai-search` share `search_products()`?**
+   To keep one source of truth for filtering, discount math, best-price selection, and sorting without duplicating query logic.
 
-8. **How would you scale price updates if you tracked 50,000 products across 5 cities?**
-   Move price collection to an async background worker/cron queue, batch upserts in PostgreSQL, index `(product_id, platform_id)` and `product.name`, and cache popular queries in Redis for a few minutes.
+8. **How would you handle Render's free-tier cold starts and CORS in production?**
+   The frontend shows `"Waking up the server, this can take up to a minute..."` on the initial fetch plus a Retry button on failure, while both `FRONTEND_URL` and `NEXT_PUBLIC_API_URL` strip trailing slashes to prevent CORS or double-slash 404 bugs.
 
 9. **Why did you normalize `last_updated` with UTC timezone in `main.py`?**
-   SQLite strips timezone info on read, which would cause JavaScript's `new Date()` to treat UTC timestamps as local time and miscalculate `"Updated X min ago"`. Attaching `timezone.utc` before `.isoformat()` ensures consistent timestamps across timezones.
+   SQLite strips timezone info on read; attaching `timezone.utc` before `.isoformat()` ensures JavaScript's `new Date()` calculates `"Updated X min ago"` accurately in every timezone.
 
-10. **How would you match the same item across Blinkit and Zepto in a real scraper?**
-    First match on barcode/EAN if available; otherwise normalize titles using lowercase, punctuation removal, and unit standardization (`"500 ml"` -> `"500ml"`), as shown in `normalize_product_key()` in `scraper.py`.
+10. **How would you scale price updates to 50,000 products?**
+    Move collection to scheduled/async workers, switch `DATABASE_URL` to PostgreSQL with indexes on `(product_id, platform_id)` and `products.name`, batch upserts, and cache hot queries in Redis.
