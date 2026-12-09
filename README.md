@@ -31,11 +31,12 @@ price-compare/
 ├── EXPLANATION.md             # Interview walkthrough, SQL vs MongoDB rationale, and 13 Q&As
 ├── .gitignore                 # Excludes .env, .env.local, SQLite DB, .venv, node_modules, .next
 ├── backend/
-│   ├── main.py                # FastAPI app, CORS, search logic, startup seeding, and API routes
+│   ├── main.py                # FastAPI app, deny-by-default auth, CORS, search logic, API routes
 │   ├── models.py              # SQLAlchemy engine, session helper, and 3 relational table models
 │   ├── seed.py                # Populates 3 platforms (with delivery time/fee), 10 products, 30 prices
 │   ├── ai_search.py           # Converts natural-language query to validated filters + fallback
 │   ├── scraper.py             # Runnable extraction/matching pipeline demo + refresh_prices()
+│   ├── test_access_control.py # Regression tests for deny-by-default auth and CORS enforcement
 │   ├── requirements.txt       # Python packages used by the backend (FastAPI, SQLAlchemy, BS4, etc.)
 │   └── .env.example           # Placeholder backend environment variables
 └── frontend/
@@ -64,7 +65,13 @@ price-compare/
   - Returns matching products with platform prices, `delivery_minutes`, `delivery_fee`, `discount_percent`, `in_stock`, UTC `last_updated`, `lowest_price`, `best_platform`, `fastest_minutes`, and `savings`.
 - `POST /api/ai-search` — Body: `{"query": "cheap cooking oil under 150", "platform": null, "in_stock": null}`
   - Uses `ai_search.py` to parse natural language into `{keyword, max_price, sort, in_stock_only}`, validates with Pydantic, and reuses `search_products()`. Falls back to keyword search if `AI_API_KEY` is missing or the call fails.
-- `POST /api/refresh` — Calls `refresh_prices()` in `scraper.py` to apply small realistic price updates and set `last_updated` to now, then returns `{"status": "ok", "updated": 30}`.
+- `POST /api/refresh` — **Admin-protected** (`Authorization: Bearer <ADMIN_API_KEY>` or `X-Admin-Key`). Calls `refresh_prices()` in `scraper.py` to apply small realistic price updates and set `last_updated` to now, then returns `{"status": "ok", "updated": 30}`.
+
+## Security & Access Control
+
+- **Deny-by-default middleware**: Only `GET /`, `GET /api/products`, `POST /api/ai-search`, and `OPTIONS` preflight are public; all other endpoints (including `POST /api/refresh`, `/docs`, and unlisted paths) require valid server-side `ADMIN_API_KEY` verification via `hmac.compare_digest` and fail closed (`403`) if `ADMIN_API_KEY` is unconfigured.
+- **Fail-closed CORS**: Cross-origin browser access is denied unless `FRONTEND_URL` is explicitly configured.
+- **Regression tests**: Run `python -m unittest test_access_control.py -v` in `backend/`.
 
 ## Data Extraction Approach & Matching Pipeline (`backend/scraper.py`)
 
@@ -85,6 +92,7 @@ price-compare/
 ### Backend (`backend/.env`)
 - `DATABASE_URL` — Defaults to `sqlite:///./prices.db` (or set a PostgreSQL URL).
 - `AI_API_KEY` — Gemini API key (`AIza...`) for `/api/ai-search` (optional; falls back to keyword search if missing/invalid).
+- `ADMIN_API_KEY` — Server-side secret required for `POST /api/refresh` and protected routes (fail-closed if unset).
 - `FRONTEND_URL` — Allowed CORS origin(s), comma-separated (trailing slashes stripped automatically).
 
 ### Frontend (`frontend/.env.local`)
@@ -125,6 +133,7 @@ Open `http://localhost:3000`.
 5. Add **Environment Variables**:
    - `DATABASE_URL`: `sqlite:///./prices.db`
    - `AI_API_KEY`: `<your-gemini-api-key>`
+   - `ADMIN_API_KEY`: `<your-strong-admin-secret>`
    - `FRONTEND_URL`: `https://<your-vercel-app>.vercel.app`
 6. On startup, `main.py` automatically creates tables and seeds sample data if the database is empty.
 

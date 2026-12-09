@@ -26,6 +26,7 @@ export default function HomePage() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [adminKey, setAdminKey] = useState("");
   const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [error, setError] = useState("");
   const [aiStatus, setAiStatus] = useState(null);
@@ -49,7 +50,7 @@ export default function HomePage() {
       const data = await res.json();
       setProducts(data.products || []);
     } catch (err) {
-      setError(err.message || "Could not load products. Please try again.");
+      setError(`Could not load products: ${err.message || "Please try again."}`);
       setProducts([]);
     } finally {
       setLoading(false);
@@ -106,8 +107,18 @@ export default function HomePage() {
       if (!API_URL) {
         throw new Error("NEXT_PUBLIC_API_URL is not configured.");
       }
-      const res = await fetch(`${API_URL}/api/refresh`, { method: "POST" });
-      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      const headers = {};
+      if (adminKey.trim()) {
+        headers.Authorization = `Bearer ${adminKey.trim()}`;
+      }
+      const res = await fetch(`${API_URL}/api/refresh`, {
+        method: "POST",
+        headers,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || `Server returned ${res.status}`);
+      }
       handleRetry();
     } catch (err) {
       setError(err.message || "Could not refresh prices. Please try again.");
@@ -224,14 +235,24 @@ export default function HomePage() {
             In stock only
           </label>
 
-          <button
-            type="button"
-            onClick={handleRefreshPrices}
-            disabled={refreshing || loading}
-            className="ml-auto rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-          >
-            {refreshing ? "Refreshing..." : "Refresh prices"}
-          </button>
+          <div className="ml-auto flex items-center gap-2">
+            <input
+              type="password"
+              value={adminKey}
+              onChange={(e) => setAdminKey(e.target.value)}
+              placeholder="Admin key"
+              aria-label="Admin key for price refresh"
+              className="w-28 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-emerald-600 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleRefreshPrices}
+              disabled={refreshing || loading}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+            >
+              {refreshing ? "Refreshing..." : "Refresh prices"}
+            </button>
+          </div>
         </div>
 
         {aiStatus && (
@@ -253,7 +274,7 @@ export default function HomePage() {
 
       {error && (
         <div className="mb-6 flex flex-col items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 sm:flex-row sm:items-center">
-          <span>Could not load products: {error}</span>
+          <span>{error}</span>
           <button
             type="button"
             onClick={handleRetry}

@@ -12,7 +12,8 @@ This application compares grocery prices, discounts, delivery times, delivery fe
 - **`backend/seed.py`**: Initializes tables and inserts 3 platforms (Blinkit 10 min / ₹15, Zepto 8 min / ₹19, Instamart 15 min / ₹10), 10 products, and 30 price rows when the database is empty.
 - **`backend/scraper.py`**: Implements a 6-step extraction pipeline demo (`fetch()`, `parse_json()`, `parse_html()` with BeautifulSoup, `normalize()`, `match_products()`, `save_to_db()`) plus `refresh_prices()` to simulate live price updates.
 - **`backend/ai_search.py`**: Implements `parse_search_query()`, calling Gemini REST API (`gemini-2.5-flash`), validating JSON with Pydantic `SearchFilters`, and falling back to keyword search on any failure.
-- **`backend/main.py`**: Defines the FastAPI app, startup seeding (`lifespan`), CORS using `FRONTEND_URL` (trailing slashes stripped), `search_products()`, `GET /`, `GET /api/products`, `POST /api/ai-search`, and `POST /api/refresh`.
+- **`backend/main.py`**: Defines the FastAPI app, startup seeding (`lifespan`), deny-by-default middleware + `require_admin` dependency (`ADMIN_API_KEY`), fail-closed CORS using `FRONTEND_URL`, `search_products()`, `GET /`, `GET /api/products`, `POST /api/ai-search`, and admin-protected `POST /api/refresh`.
+- **`backend/test_access_control.py`**: Regression test suite verifying unauthenticated/invalid requests are rejected (`401`/`403`), unlisted/admin routes are denied by default, and CORS rejects unconfigured origins.
 - **`backend/requirements.txt` & `backend/.env.example`**: List exact backend dependencies (including `beautifulsoup4`) and placeholder env vars.
 - **`frontend/app/layout.js` & `globals.css`**: Configure root HTML metadata and Tailwind CSS v4.
 - **`frontend/app/page.js`**: Client page reading `NEXT_PUBLIC_API_URL`, handling search, **✨ Smart search**, platform/sort/in-stock filters, **Refresh prices**, cold-start loading text, empty state, and error + **Retry**.
@@ -44,7 +45,7 @@ Inside `search_products()` in `backend/main.py`:
 ## 5. Data Extraction Pipeline, Matching & Refresh Flow
 
 - **Pipeline (`backend/scraper.py`)**: `fetch()` loads sample JSON/HTML (commented `requests.get` shows timeouts, `429` exponential backoff, and delays for permitted sources only—no CAPTCHA/anti-bot bypass). `parse_json()` and `parse_html()` (BeautifulSoup) extract raw fields; `normalize()` cleans text and turns `"₹32.00"` / `"Rs. 34"` into numbers; `match_products()` groups offers by canonical name+size; `save_to_db()` upserts into `products` and `product_prices`.
-- **Refresh flow**: `refresh_prices()` updates prices by a small random delta (clamped `1.0 <= price <= mrp`) and sets `last_updated` to now. `POST /api/refresh` exposes it to the UI **Refresh prices** button and to scheduled cron jobs in production.
+- **Refresh flow**: `refresh_prices()` updates prices by a small random delta (clamped `1.0 <= price <= mrp`) and sets `last_updated` to now. `POST /api/refresh` requires server-side `ADMIN_API_KEY` authentication (`Authorization: Bearer` or `X-Admin-Key`) so anonymous visitors cannot mutate shared prices.
 
 ---
 

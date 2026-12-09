@@ -1,11 +1,13 @@
+import hmac
 import os
 from contextlib import asynccontextmanager
 from datetime import timezone
 from typing import Literal, Optional
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 
@@ -16,6 +18,36 @@ from seed import seed_database
 
 load_dotenv()
 
+PUBLIC_ROUTES = {
+    ("GET", "/"),
+    ("GET", "/api/products"),
+    ("POST", "/api/ai-search"),
+}
+
+
+def _extract_admin_token(request: Request) -> str:
+    auth_header = request.headers.get("Authorization", "").strip()
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip()
+    return request.headers.get("X-Admin-Key", "").strip()
+
+
+def require_admin(request: Request) -> None:
+    """Enforce server-side authentication and fail-closed admin authorization."""
+    configured_key = os.getenv("ADMIN_API_KEY", "").strip()
+    if not configured_key or configured_key == "your_admin_api_key_here":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access is disabled (ADMIN_API_KEY not configured).",
+        )
+    provided = _extract_admin_token(request)
+    if not provided or not hmac.compare_digest(provided, configured_key):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing admin credentials.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -25,14 +57,31 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Quick-Commerce Price Comparison API", lifespan=lifespan)
 
+
+@app.middleware("http")
+async def deny_by_default_access_control(request: Request, call_next):
+    # Allow CORS preflight and explicitly allowlisted public read/search routes only.
+    if request.method != "OPTIONS" and (request.method, request.url.path) not in PUBLIC_ROUTES:
+        try:
+            require_admin(request)
+        except HTTPException as exc:
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": exc.detail},
+                headers=exc.headers or {},
+            )
+    return await call_next(request)
+
+
 frontend_url = os.getenv("FRONTEND_URL", "")
-allowed_origins = [u.strip().rstrip("/") for u in frontend_url.split(",") if u.strip()] or ["*"]
+# Deny cross-origin browser requests by default unless FRONTEND_URL is explicitly configured.
+allowed_origins = [u.strip().rstrip("/") for u in frontend_url.split(",") if u.strip()]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Admin-Key"],
 )
 
 
@@ -162,8 +211,8 @@ def get_products(
             max_price=max_price,
         )
         return {"products": items, "count": len(items)}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch products: {exc}")
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to fetch products.")
 
 
 class AISearchRequest(BaseModel):
@@ -196,14 +245,17 @@ def ai_search(payload: AISearchRequest, db: Session = Depends(get_db)):
             "products": items,
             "count": len(items),
         }
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"AI search failed: {exc}")
+    except Exception:
+        raise HTTPException(status_code=500, detail="AI search failed.")
 
 
 @app.post("/api/refresh")
-def refresh_all_prices(db: Session = Depends(get_db)):
+def refresh_all_prices(
+    db: Session = Depends(get_db),
+    _: None = Depends(require_admin),
+):
     try:
         updated = refresh_prices(db)
         return {"status": "ok", "updated": updated}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to refresh prices: {exc}")
+    except Exception:
+        raise HTTPException(status_code=500, detail="Failed to refresh prices.")
