@@ -1,5 +1,7 @@
 # Quick-Commerce Price Comparison
 
+> Hosted on a free tier. If the first load takes up to a minute, the server is waking up.
+
 Compare grocery prices, discounts, delivery time, delivery fees, and stock availability across **Blinkit**, **Zepto**, and **Instamart**, with **✨ Smart search** powered by Gemini and live price refresh.
 
 ## Architecture
@@ -7,9 +9,10 @@ Compare grocery prices, discounts, delivery time, delivery fees, and stock avail
 ```
 +---------------------------+        HTTP / JSON         +------------------------------+
 |  Frontend (Next.js App)   | -------------------------> |   Backend (FastAPI API)      |
-|  - page.js (search/sort)  | <------------------------- |   - GET  /api/products       |
-|  - ProductCard.js         |                            |   - POST /api/ai-search      |
-+---------------------------+                            |   - POST /api/refresh        |
+|  - page.js (search/sort)  | <------------------------- |   - GET  /health             |
+|  - ProductCard.js         |                            |   - GET  /api/products       |
++---------------------------+                            |   - POST /api/ai-search      |
+                                                         |   - POST /api/refresh        |
                                                          +--------------+---------------+
                                                                         |
                                                 +-----------------------+-----------------------+
@@ -60,7 +63,7 @@ price-compare/
 
 ## API List
 
-- `GET /` — Health check (`{"status": "ok"}`).
+- `GET /` and `GET /health` — Health check (`{"status": "ok"}`, does not touch the database).
 - `GET /api/products?q=&platform=&sort=price_asc|price_desc&in_stock=&max_price=`
   - Returns matching products with platform prices, `delivery_minutes`, `delivery_fee`, `discount_percent`, `in_stock`, UTC `last_updated`, `lowest_price`, `best_platform`, `fastest_minutes`, and `savings`.
 - `POST /api/ai-search` — Body: `{"query": "cheap cooking oil under 150", "platform": null, "in_stock": null}`
@@ -69,7 +72,7 @@ price-compare/
 
 ## Security & Access Control
 
-- **Deny-by-default middleware**: Only `GET /`, `GET /api/products`, `POST /api/ai-search`, and `OPTIONS` preflight are public; all other endpoints (including `POST /api/refresh`, `/docs`, and unlisted paths) require valid server-side `ADMIN_API_KEY` verification via `hmac.compare_digest` and fail closed (`403`) if `ADMIN_API_KEY` is unconfigured.
+- **Deny-by-default middleware**: Only `GET /`, `GET /health`, `GET /api/products`, `POST /api/ai-search`, and `OPTIONS` preflight are public; all other endpoints (including `POST /api/refresh`, `/docs`, and unlisted paths) require valid server-side `ADMIN_API_KEY` verification via `hmac.compare_digest` and fail closed (`403`) if `ADMIN_API_KEY` is unconfigured.
 - **Fail-closed CORS**: Cross-origin browser access is denied unless `FRONTEND_URL` is explicitly configured.
 - **Regression tests**: Run `python -m unittest test_access_control.py -v` in `backend/`.
 
@@ -84,8 +87,8 @@ price-compare/
 6. `save_to_db()` — Upserts matched products and platform prices with fresh `last_updated` timestamps.
 
 ### Scheduled Price Refresh
-- Locally/in the UI, clicking **Refresh prices** calls `POST /api/refresh`.
-- In production, keep prices fresh without a scheduler library by configuring a **cron job** (e.g., Render Cron Job or system `crontab`: `*/15 * * * * curl -X POST https://<your-api>/api/refresh` or running `python scraper.py` every 15 minutes).
+- Locally/in the UI, entering `ADMIN_API_KEY` and clicking **Refresh prices** calls `POST /api/refresh`.
+- In production, keep prices fresh without a scheduler library by configuring a **cron job** (e.g., Render Cron Job or system `crontab`: `*/15 * * * * curl -X POST -H "Authorization: Bearer $ADMIN_API_KEY" https://<your-api>/api/refresh` or running `python scraper.py` every 15 minutes).
 
 ## Environment Variables
 
