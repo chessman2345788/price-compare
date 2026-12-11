@@ -74,8 +74,10 @@ export default function ProductCard({ product }) {
           return (
             <div
               key={row.platform}
-              className={`flex items-center justify-between gap-3 px-4 py-3 ${
-                isBest ? "bg-emerald-50/80" : "bg-white"
+              className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition-colors ${
+                isBest
+                  ? "bg-emerald-50/80 hover:bg-emerald-100/80"
+                  : "bg-white hover:bg-slate-50"
               }`}
             >
               <div className="min-w-0">

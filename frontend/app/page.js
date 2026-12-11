@@ -211,9 +211,9 @@ export default function HomePage() {
           <button
             type="button"
             onClick={handleSmartToggle}
-            className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
+            className={`cursor-pointer rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
               smartSearch
-                ? "border-violet-600 bg-violet-50 text-violet-700"
+                ? "border-violet-600 bg-violet-50 text-violet-700 hover:bg-violet-100"
                 : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
             }`}
           >
@@ -222,7 +222,7 @@ export default function HomePage() {
 
           <button
             type="submit"
-            className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+            className="cursor-pointer rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
           >
             Search
           </button>
@@ -233,7 +233,7 @@ export default function HomePage() {
             value={platform}
             onChange={(e) => setPlatform(e.target.value)}
             aria-label="Filter by platform"
-            className="min-w-35 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 sm:flex-none"
+            className="min-w-35 flex-1 cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 transition hover:border-slate-400 sm:flex-none"
           >
             <option value="">All platforms</option>
             <option value="Blinkit">Blinkit</option>
@@ -246,7 +246,7 @@ export default function HomePage() {
             onChange={(e) => setSort(e.target.value)}
             aria-label="Sort by price"
             disabled={smartSearch && Boolean(aiStatus)}
-            className="min-w-40 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 disabled:opacity-50 sm:flex-none"
+            className="min-w-40 flex-1 cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-700 transition hover:border-slate-400 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
           >
             <option value="">Sort: Default</option>
             <option value="price_asc">Price: Low to High</option>
@@ -258,7 +258,7 @@ export default function HomePage() {
               type="checkbox"
               checked={inStockOnly}
               onChange={(e) => setInStockOnly(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 accent-emerald-600"
+              className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-emerald-600"
             />
             In stock only
           </label>
@@ -276,7 +276,7 @@ export default function HomePage() {
               type="button"
               onClick={handleRefreshPrices}
               disabled={refreshing || loading}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+              className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {refreshing ? "Refreshing..." : "Refresh prices"}
             </button>
@@ -306,7 +306,7 @@ export default function HomePage() {
           <button
             type="button"
             onClick={handleRetry}
-            className="rounded-lg bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-800"
+            className="cursor-pointer rounded-lg bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-800"
           >
             Retry
           </button>
