@@ -69,7 +69,8 @@ def seed_database(force: bool = False):
 
     db = SessionLocal()
     try:
-        if db.query(Product).count() > 0:
+        # Single lightweight row check before seeding on startup
+        if db.query(Product.id).first() is not None:
             return
 
         now = datetime.now(timezone.utc)

@@ -20,6 +20,7 @@ load_dotenv()
 
 PUBLIC_ROUTES = {
     ("GET", "/"),
+    ("GET", "/health"),
     ("GET", "/api/products"),
     ("POST", "/api/ai-search"),
 }
@@ -188,6 +189,7 @@ def search_products(
 
 
 @app.get("/")
+@app.get("/health")
 def health_check():
     return {"status": "ok"}
 

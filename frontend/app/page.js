@@ -16,6 +16,31 @@ function formatUnderstoodSummary(filters) {
   return parts.join(", ");
 }
 
+async function fetchWithRetry(url, shouldRetry) {
+  const maxRetries = shouldRetry ? 3 : 0;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timer);
+      if (res.status >= 500 && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      if (attempt === maxRetries) {
+        throw err.name === "AbortError"
+          ? new Error("Request timed out while waking up the server.")
+          : err;
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+}
+
 export default function HomePage() {
   const [query, setQuery] = useState("");
   const [smartSearch, setSmartSearch] = useState(false);
@@ -45,7 +70,10 @@ export default function HomePage() {
       if (sort) params.set("sort", sort);
       if (inStockOnly) params.set("in_stock", "true");
 
-      const res = await fetch(`${API_URL}/api/products?${params.toString()}`);
+      const res = await fetchWithRetry(
+        `${API_URL}/api/products?${params.toString()}`,
+        isInitialLoad
+      );
       if (!res.ok) throw new Error(`Server returned ${res.status}`);
       const data = await res.json();
       setProducts(data.products || []);

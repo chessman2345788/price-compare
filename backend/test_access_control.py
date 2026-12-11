@@ -117,6 +117,9 @@ class AccessControlRegressionTests(unittest.TestCase):
 
     def test_public_read_and_search_routes_remain_accessible(self):
         self.assertEqual(self.client.get(f"{self.base_url}/", timeout=5).status_code, 200)
+        health = self.client.get(f"{self.base_url}/health", timeout=5)
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.json(), {"status": "ok"})
         self.assertEqual(self.client.get(f"{self.base_url}/api/products", timeout=5).status_code, 200)
         self.assertEqual(
             self.client.post(f"{self.base_url}/api/ai-search", json={"query": "milk"}, timeout=5).status_code,
