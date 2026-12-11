@@ -170,9 +170,10 @@ def save_to_db(matched_products):
         for group in matched_products:
             product = existing_products.get(group["match_key"])
             if not product:
+                slug = re.sub(r"[^a-z0-9]+", "-", group["name"].lower()).strip("-")
                 product = Product(
                     name=group["name"],
-                    image_url=f"https://placehold.co/240x180/eef2ff/1e293b?text={group['name'].replace(' ', '+')}",
+                    image_url=f"/products/{slug}.jpg",
                 )
                 db.add(product)
                 db.flush()

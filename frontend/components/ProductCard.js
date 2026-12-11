@@ -1,3 +1,7 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
 function formatUpdatedAgo(isoString) {
   const diffMs = Date.now() - new Date(isoString).getTime();
   const minutes = Math.max(1, Math.floor(diffMs / 60000));
@@ -7,16 +11,35 @@ function formatUpdatedAgo(isoString) {
 }
 
 export default function ProductCard({ product }) {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [product.image_url]);
+
+  const firstLetter = product.name ? product.name.charAt(0).toUpperCase() : "?";
+
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md">
       <div className="flex items-center gap-4 border-b border-slate-100 p-4">
-        <img
-          src={product.image_url}
-          alt={product.name}
-          className="h-20 w-20 shrink-0 rounded-lg border border-slate-100 object-cover"
-        />
+        {!product.image_url || imgError ? (
+          <div
+            aria-label={product.name}
+            className="flex h-32 w-32 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-3xl font-bold text-slate-500"
+          >
+            {firstLetter}
+          </div>
+        ) : (
+          <img
+            src={product.image_url}
+            alt={product.name}
+            onError={() => setImgError(true)}
+            className="h-32 w-32 shrink-0 rounded-lg border border-slate-100 bg-white object-contain p-1"
+          />
+        )}
+
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-lg font-semibold text-slate-900">
+          <h2 className="text-lg font-semibold leading-snug text-slate-900">
             {product.name}
           </h2>
           {product.lowest_price !== null ? (
@@ -57,7 +80,9 @@ export default function ProductCard({ product }) {
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-medium text-slate-800">{row.platform}</span>
+                  <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800">
+                    {row.platform}
+                  </span>
                   {isBest && (
                     <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">
                       Best price
@@ -74,7 +99,7 @@ export default function ProductCard({ product }) {
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-slate-600">
+                <p className="mt-1 text-xs text-slate-600">
                   Delivery in {row.delivery_minutes} min ·{" "}
                   {row.delivery_fee > 0 ? `₹${row.delivery_fee} fee` : "Free delivery"}
                 </p>
